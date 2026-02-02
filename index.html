@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>COCET Master Split</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Nunito', 'Noto Sans JP', sans-serif; background-color: #f8fafc; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+        .btn-3d { transition: all 0.1s; transform: translateY(0); border-bottom-width: 4px; }
+        .btn-3d:active { transform: translateY(4px); border-bottom-width: 0px; margin-top: 4px; }
+        .word-tile { background-color: white; border: 2px solid #e5e7eb; border-bottom: 4px solid #e5e7eb; color: #4b5563; border-radius: 12px; padding: 8px 12px; font-weight: 700; font-size: 0.95rem; cursor: grab; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; touch-action: none; position: relative; z-index: 10; margin: 4px; }
+        .word-tile:active { cursor: grabbing; }
+        .sortable-ghost { opacity: 0.4; background-color: #f3f4f6; border-style: dashed; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .review-item { border-left: 4px solid #ef4444; background-color: #fff; margin-bottom: 12px; padding: 12px; border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+    </style>
+</head>
+<body class="h-screen flex flex-col text-gray-700 overflow-hidden">
+
+    <!-- Top Bar -->
+    <div class="px-4 py-4 flex items-center justify-between max-w-2xl mx-auto w-full bg-white shadow-sm z-10">
+        <div id="mode-selector" class="hidden"></div>
+        <div class="w-full flex items-center space-x-4">
+            <button onclick="toggleMode()" class="text-gray-400 hover:bg-gray-100 p-2 rounded-xl transition">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 6h16M4 12h16M4 18h16" /></svg>
+            </button>
+            <div class="flex-1 bg-gray-200 h-4 rounded-full overflow-hidden relative">
+                <div id="progress-bar" class="bg-green-500 h-full rounded-full transition-all duration-500 ease-out" style="width: 0%"></div>
+            </div>
+            <div class="font-bold text-green-500 text-lg" id="score-display">0</div>
+        </div>
+    </div>
+
+    <div class="text-center py-2 bg-gray-50 border-b border-gray-200">
+        <span id="mode-title" class="text-xs font-bold text-gray-400 uppercase tracking-widest">メニュー選択</span>
+    </div>
+
+    <!-- Main Game Area -->
+    <main id="game-container" class="flex-1 overflow-y-auto px-4 pb-48 max-w-2xl mx-auto w-full relative pt-4">
+        
+        <!-- End Screen -->
+        <div id="end-screen" class="hidden flex flex-col items-center justify-center pt-8 pb-32">
+            <div class="text-6xl mb-4 animate-bounce">🎉</div>
+            <h2 class="text-2xl font-bold text-gray-800 mb-2">学習完了！</h2>
+            <p class="text-gray-500 mb-8" id="result-score-text">-- / -- 正解</p>
+            <div class="w-full space-y-3 mb-8">
+                <button id="retry-mistakes-btn" onclick="retryMistakes()" class="hidden w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 rounded-2xl text-lg shadow-[0_4px_0_0_#c2410c] active:shadow-none active:translate-y-1 transition-all btn-3d">間違えた問題だけやり直す</button>
+                <button onclick="setMode(currentMode)" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-2xl text-lg shadow-[0_4px_0_0_#1d4ed8] active:shadow-none active:translate-y-1 transition-all btn-3d">次の10問へ / 最初から</button>
+            </div>
+            <div id="review-list" class="w-full text-left hidden">
+                <h3 class="text-lg font-bold text-gray-700 mb-4 border-b pb-2">復習リスト</h3>
+                <div id="review-items-container"></div>
+            </div>
+        </div>
+
+        <!-- Question Text -->
+        <h2 id="question-text" class="text-xl md:text-2xl font-bold text-gray-800 mb-6 leading-relaxed mt-2"></h2>
+
+        <!-- Sorting UI -->
+        <div id="sorting-ui-container" class="hidden">
+            <div class="min-h-[140px] mb-4">
+                <div class="text-xs text-gray-400 mb-1 font-bold pl-1">並べ替えエリア</div>
+                <div id="sentence-area" class="flex flex-wrap gap-2 items-center border-b-2 border-gray-200 pb-8 pt-2 px-2 bg-white rounded-xl shadow-sm min-h-[80px]"></div>
+            </div>
+            <div>
+                <div class="text-xs text-gray-400 mb-1 font-bold pl-1">単語リスト</div>
+                <div id="word-bank" class="flex flex-wrap gap-3 justify-center bg-gray-100 rounded-xl p-4 min-h-[100px]"></div>
+            </div>
+        </div>
+
+        <!-- Choice/Text UI -->
+        <div id="choice-ui-container" class="hidden space-y-6"></div>
+    </main>
+
+    <!-- Bottom Bar -->
+    <div id="bottom-bar" class="fixed bottom-0 left-0 w-full bg-white border-t border-gray-200 p-4 z-20">
+        <div class="max-w-2xl mx-auto">
+            <button id="check-btn" onclick="checkAnswer()" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-4 rounded-2xl text-lg shadow-[0_4px_0_0_#15803d] active:shadow-none active:translate-y-1 transition-all uppercase tracking-wider btn-3d">確認する</button>
+        </div>
+    </div>
+
+    <!-- Feedbacks -->
+    <div id="feedback-correct" class="fixed bottom-0 left-0 w-full bg-green-100 p-6 transform translate-y-full transition-transform duration-300 z-50 border-t-2 border-green-200 shadow-lg max-h-[80vh] overflow-y-auto">
+        <div class="max-w-2xl mx-auto">
+            <div class="flex items-start mb-4">
+                <div class="bg-white p-2 rounded-full text-green-500 mr-4 flex-shrink-0"><svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" /></svg></div>
+                <div class="flex-1">
+                    <h3 class="text-green-700 font-extrabold text-2xl mb-1">正解！</h3>
+                    <p id="correct-msg" class="text-green-600 font-bold mb-3 text-lg"></p>
+                    <div id="correct-tips-container" class="bg-white/60 p-4 rounded-xl border border-green-200 text-sm text-green-800"></div>
+                </div>
+            </div>
+            <button onclick="nextQuestion()" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-4 rounded-2xl text-lg shadow-[0_4px_0_0_#15803d] active:shadow-none active:translate-y-1 transition-all uppercase tracking-wider btn-3d">次へ</button>
+        </div>
+    </div>
+
+    <div id="feedback-wrong" class="fixed bottom-0 left-0 w-full bg-red-100 p-6 transform translate-y-full transition-transform duration-300 z-50 border-t-2 border-red-200 shadow-lg max-h-[80vh] overflow-y-auto">
+        <div class="max-w-2xl mx-auto">
+            <div class="flex items-start mb-4">
+                <div class="bg-white p-2 rounded-full text-red-500 mr-4 flex-shrink-0"><svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12" /></svg></div>
+                <div class="flex-1">
+                    <h3 class="text-red-700 font-extrabold text-2xl mb-1">不正解...</h3>
+                    <p class="text-red-800 font-bold mb-1">正解:</p>
+                    <p id="wrong-msg" class="text-red-600 font-bold mb-3 text-lg leading-snug"></p>
+                    <div id="wrong-tips-container" class="bg-white/60 p-4 rounded-xl border border-red-200 text-sm text-red-800"></div>
+                </div>
+            </div>
+            <button onclick="nextQuestion()" class="w-full bg-red-500 hover:bg-red-600 text-white font-bold py-4 rounded-2xl text-lg shadow-[0_4px_0_0_#b91c1c] active:shadow-none active:translate-y-1 transition-all uppercase tracking-wider btn-3d">次へ</button>
+        </div>
+    </div>
+
+    <!-- Mode Modal -->
+    <div id="mode-modal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl text-center">
+            <h3 class="text-2xl font-bold text-gray-800 mb-6">コース選択</h3>
+            <div class="space-y-4">
+                <button onclick="setMode(2)" class="w-full py-4 border-2 border-gray-200 rounded-xl font-bold text-gray-600 hover:bg-gray-50 hover:border-green-400 transition">COCET 例文並べ替え</button>
+                <button onclick="setMode(3)" class="w-full py-4 border-2 border-gray-200 rounded-xl font-bold text-gray-600 hover:bg-gray-50 hover:border-purple-400 transition">COCET 英単語マスター</button>
+                <div class="pt-4 border-t border-gray-100">
+                    <p class="text-xs text-gray-400 mb-2 uppercase font-bold tracking-widest">Textbook Exercises</p>
+                    <button onclick="setMode(4)" class="w-full py-4 border-2 border-blue-100 bg-blue-50 rounded-xl font-bold text-blue-600 hover:bg-blue-100 hover:border-blue-400 transition mb-3">Exercises (語彙・穴埋め)</button>
+                    <button onclick="setMode(5)" class="w-full py-4 border-2 border-orange-100 bg-orange-50 rounded-xl font-bold text-orange-600 hover:bg-orange-100 hover:border-orange-400 transition">Exercises (並べ替え)</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- SOUNDS ---
+        const AUDIO_CORRECT = new Audio('https://www.myinstants.com/media/sounds/duolingo-correct.mp3');
+        const AUDIO_WRONG = new Audio('https://www.myinstants.com/media/sounds/duolingo-wrong.mp3');
+        const AUDIO_COMPLETE = new Audio('https://www.myinstants.com/media/sounds/duolingo-completed-lesson.mp3');
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playTone(freq, type, duration, startTime=0) {
+            const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+            osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime + startTime);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime + startTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + startTime + duration);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(audioCtx.currentTime + startTime); osc.stop(audioCtx.currentTime + startTime + duration);
+        }
+        function playSound(audio, type) {
+            try { const s = audio.cloneNode(); s.play().catch(()=>playFallback(type)); } catch(e){ playFallback(type); }
+        }
+        function playFallback(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            if (type === 'correct') { playTone(523, 'sine', 0.1); playTone(659, 'sine', 0.1, 0.1); }
+            else if (type === 'wrong') { playTone(150, 'sawtooth', 0.3); }
+            else { playTone(800, 'sine', 0.05); }
+        }
+        function playCorrectSound(){ playSound(AUDIO_CORRECT, 'correct'); }
+        function playWrongSound(){ playSound(AUDIO_WRONG, 'wrong'); }
+        function playCompleteSound(){ playSound(AUDIO_COMPLETE, 'correct'); }
+        function playPopSound(){ playFallback('pop'); }
+
+        // --- COCET DATA (1751-1900) ---
+        const cocetData = [
+            {n:1751,w:"bypass",m:"迂回する",e:"Our bus bypassed the urban area to reach the destination early.",j:"私たちのバスは目的地に早く着くために市街地を迂回した"},
+            {n:1752,w:"drain",m:"(液体などを)排出する",e:"Open the upper valve to drain air.",j:"上のバルブを開いて空気を排出しなさい"},
+            {n:1753,w:"complain",m:"不平(不満)を言う",e:"Don't complain about your own choice.",j:"自分で選んだことに不平を言ってはいけません"},
+            {n:1754,w:"reply",m:"返事をする",e:"Please reply as quickly as possible.",j:"できるだけ早くお返事ください"},
+            {n:1755,w:"admire",m:"賞賛する、誉める",e:"All the executives admired the new car's design.",j:"役員全員がその新車のデザインを賞賛した"},
+            {n:1756,w:"accumulate",m:"蓄積する",e:"It is essential to accumulate facts in solving a problem.",j:"問題解決には、事実を蓄積することが不可欠である"},
+            {n:1757,w:"quote",m:"引用する",e:"The teacher often quotes passages from the Bible.",j:"その先生はよく聖書から一節を引用する"},
+            {n:1758,w:"distribute",m:"分配する、配送する",e:"The company distributed the accumulated profits to its stockholders.",j:"その会社は累積利益を株主に分配した"},
+            {n:1759,w:"sink",m:"沈む",e:"The ship began to sink soon after the collision.",j:"その船は衝突後すぐに沈み始めた"},
+            {n:1760,w:"distill",m:"蒸留する",e:"They distilled seawater to get drinking water.",j:"かれらは飲料水を得るために海水を蒸留した"},
+            {n:1761,w:"grin",m:"(にやっと)笑う",e:"Seeing him grin, I became aware of what he was thinking.",j:"彼がにやっと笑うのを見て、私は彼が何を考えているのかがわかった"},
+            {n:1762,w:"ignite",m:"点火する",e:"Electrical sparks are often used to ignite a gas cooker.",j:"電気の火花はガス調理器を点火するのによく使われる"},
+            {n:1763,w:"explode",m:"爆発する、破裂する",e:"The explosive gas was ignited by static electricity spark and exploded.",j:"爆発性のガスが静電気火花に引火して爆発した"},
+            {n:1764,w:"recall",m:"思い出す",e:"I can't recall where I kept the document.",j:"その書類をどこにしまったか思い出せません"},
+            {n:1765,w:"consult",m:"相談する",e:"I recommend you consult a lawyer before you sign the contract.",j:"契約書にサインする前に弁護士に相談することをお奨めします"},
+            {n:1766,w:"illustrate",m:"(図で)説明する",e:"I'll illustrate my idea with this chart.",j:"私の案をこの図で説明します"},
+            {n:1767,w:"interact",m:"交流する、相互に作用する",e:"You can't develop your communication skills without interacting with other people.",j:"他人と交流しないでコミュニケーション能力を高めることはできない"},
+            {n:1768,w:"hesitate",m:"ためらう、遠慮する",e:"Don't hesitate to put your new idea into practice.",j:"新しいアイデアはためらわずに実行に移しなさい"},
+            {n:1769,w:"bury",m:"埋める、埋葬する",e:"They buried industrial waste here.",j:"彼らはここに産業廃棄物を埋めた"},
+            {n:1770,w:"treasure",m:"宝物、財産",e:"The man illustrated how to discover the treasure under the sea.",j:"その男は海中の宝をどうやって発見するかを図で説明した"},
+            {n:1771,w:"valley",m:"谷、渓谷",e:"There was a massive landslide in the valley, and many houses were buried.",j:"その谷で大規模な地滑りがあり、多くの家が埋まってしまった"},
+            {n:1772,w:"epidemic",m:"(伝染病などの)流行",e:"We are afraid that there may be a flu epidemic this winter.",j:"私たちはこの冬にインフルエンザが流行するのではないかと心配している"},
+            {n:1773,w:"trend",m:"傾向、流行",e:"There has been a trend toward environmental awareness recently.",j:"最近は環境意識が高まる傾向にある"},
+            {n:1774,w:"outbreak",m:"発生、突発",e:"No one had expected the outbreak of the epidemic.",j:"その伝染病の発生は誰も予測していなかった"},
+            {n:1775,w:"innovation",m:"革新、新しいもの",e:"Technology brought innovations to various industries.",j:"テクノロジーはさまざまな産業に革新をもたらした"},
+            {n:1776,w:"charm",m:"魅力",e:"The rows of those old houses make up the charm of this town.",j:"その古い家並みがこの街の魅力になっている"},
+            {n:1777,w:"cathode",m:"陰極",e:"Electrons move from the cathode of a battery to its anode through the circuit.",j:"電子は回路を通ってバッテリーの陰極から陽極へ移動する"},
+            {n:1778,w:"electrode",m:"電極",e:"Electrodes were put into a mouse's brain in that experiment.",j:"その実験ではマウスの脳に電極が入れられた"},
+            {n:1779,w:"electrolysis",m:"電気分解",e:"Chlorine is produced by the electrolysis of salt water.",j:"塩素は塩水の電気分解によって生成される"},
+            {n:1780,w:"decomposition",m:"分解、分析",e:"Electrolysis is the decomposition of a compound using electricity.",j:"電気分解とは、電気を使って化合物を分解することです"},
+            {n:1781,w:"frame",m:"枠組み、枠",e:"He cut the glass to fit it into the frame.",j:"彼はその枠にはまるようにガラスを切った"},
+            {n:1782,w:"mechanics",m:"力学、機械学",e:"All the students must learn structural mechanics in this department.",j:"この学科ではすべての学生が構造力学を学習しなければならない"},
+            {n:1783,w:"insight",m:"洞察(力)",e:"She has the insight to recognize what others are thinking.",j:"彼女は人が考えていることを見抜く洞察力がある"},
+            {n:1784,w:"context",m:"文脈、前後関係",e:"This word can't be used in such a context.",j:"この単語はそのような文脈では使えません"},
+            {n:1785,w:"territory",m:"縄張り、領土",e:"The size of a tiger's territory depends on the amount of food available.",j:"トラの縄張りの広さは、そこで得られる餌の量による"},
+            {n:1786,w:"crime",m:"犯罪",e:"The rate of crime in that country has been increasing rapidly.",j:"その国の犯罪率は急速に増加している"},
+            {n:1787,w:"murder",m:"殺人(事件)",e:"The police began to investigate the murder.",j:"警察はその殺人事件を調査し始めた"},
+            {n:1788,w:"hostage",m:"人質",e:"The terrorists took all the passengers hostage.",j:"テロリストたちは、すべての乗客を人質にした"},
+            {n:1789,w:"prison",m:"刑務所",e:"The murderer spent the rest of his life in prison.",j:"その殺人犯は残りの人生を刑務所で過ごした"},
+            {n:1790,w:"sophisticated",m:"洗練された、しゃれた",e:"A college student developed this sophisticated software program.",j:"一人の大学生がこの洗練されたソフトウエアを開発した"},
+            {n:1791,w:"intense",m:"強烈な、集中した",e:"This sheet protects workers from the intense heat.",j:"このシートが作業員たちを強烈な熱から守ります"},
+            {n:1792,w:"tough",m:"頑丈な、難しい、堅い",e:"This notebook computer is so tough that you can use it anywhere.",j:"このノートパソコンは頑丈なのでどこででも使えます"},
+            {n:1793,w:"sufficient",m:"十分な、間に合う",e:"Those data are not sufficient to prove our hypothesis.",j:"それらのデータは我々の仮説を証明するには十分ではない"},
+            {n:1794,w:"identical",m:"同一の、等しい",e:"The file in the CD is identical to the one attached to the e-mail.",j:"そのCDに入っているファイルは電子メールに添付されたものと同一です"},
+            {n:1795,w:"upstairs",m:"階上の",e:"The upstairs room is mine.",j:"上の階の部屋は私の部屋です"},
+            {n:1796,w:"waterproof",m:"防水の",e:"The fabric company has developed a new waterproof cotton fabric.",j:"その繊維会社は新しい防水性の綿織物を開発した"},
+            {n:1797,w:"attractive",m:"魅力的な、引力がある",e:"China can be an attractive consumer market.",j:"中国は魅力的な消費者市場になる可能性がある"},
+            {n:1798,w:"justify",m:"正当化する、揃える",e:"We found no proof to justify the hypothesis.",j:"その仮説を正当化する証拠は見つからなかった"},
+            {n:1799,w:"adjust",m:"調節する、修正する",e:"Adjust the focus of the microscope.",j:"顕微鏡の焦点を調節しなさい"},
+            {n:1800,w:"deny",m:"否定する、拒絶する",e:"The scientist denied altering the data of his experiment.",j:"その科学者は実験データの改ざんを否定した"},
+            {n:1801,w:"invest",m:"投資する",e:"You should not invest all your money in one company.",j:"一つの会社に全財産を投資すべきではない"},
+            {n:1802,w:"commit",m:"(犯罪などを)犯す",e:"I don't believe that he committed any crime.",j:"私は彼が罪を犯していないと信じる"},
+            {n:1803,w:"derive",m:"導き出す",e:"You need to collect a number of known facts to derive unknown facts.",j:"未知の事実を導き出すためには数多くの既知の事実を集める必要がある"},
+            {n:1804,w:"incorporate",m:"~を組み込む",e:"That new PC incorporates the newest CPU.",j:"あの新型パソコンには最新のCPUが組み込んである"},
+            {n:1805,w:"patch",m:"継ぎをあてる",e:"As my bicycle tire went flat, I patched it with a patch kit.",j:"自転車のタイヤがパンクしたので、修理キットで継ぎ当てした"},
+            {n:1806,w:"dye",m:"染める、着色する",e:"These plants are mainly grown for the purpose of dyeing fabric.",j:"これらの植物は、おもに布地を染める目的で栽培されています"},
+            {n:1807,w:"decorate",m:"飾る",e:"We always decorate a tree at Christmas.",j:"私たちはクリスマスにはいつもツリーを飾る"},
+            {n:1808,w:"advertise",m:"宣伝する、広告する",e:"The car company is advertising its new model extensively.",j:"その自動車会社は新しいモデルを大々的に宣伝している"},
+            {n:1809,w:"inherit",m:"引き継ぐ、相続する",e:"I will eventually inherit my father's factory.",j:"ゆくゆくは私が父の工場を引き継ぎます"},
+            {n:1810,w:"cure",m:"治す",e:"The doctor cured her cancer by using radiation therapy.",j:"その医師は放射線治療によって彼女のガンを治した"},
+            {n:1811,w:"transplant",m:"移植する",e:"I had surgery to transplant skin from my leg onto my burnt hand.",j:"私は火傷した手に足から皮膚を移植する手術を受けた"},
+            {n:1812,w:"donate",m:"寄付する",e:"For building the music hall, he donated most of the money that he inherited.",j:"音楽ホール建設のため、彼は相続したお金のほとんどを寄付した"},
+            {n:1813,w:"donor",m:"臓器提供者(ドナー)",e:"The recipient will not know who the donor is.",j:"臓器提供者が誰かということを被提供者が知ることはありません"},
+            {n:1814,w:"colony",m:"植民地、集落",e:"Australia used to be a British colony.",j:"オーストラリアはかつてイギリスの植民地だった"},
+            {n:1815,w:"capital",m:"首都、資本",e:"The capital of a country is not necessarily the largest city in that country.",j:"ある国の首都が必ずしもその国で最大の都市であるとは限らない"},
+            {n:1816,w:"affair",m:"出来事、業務",e:"I don't know very much about political affairs.",j:"私は政治の出来事についてはあまりよく知りません"},
+            {n:1817,w:"ethic",m:"倫理、道徳",e:"A job advertisement must not be in conflict with social ethics.",j:"求人広告は社会倫理に反するものであってはいけない"},
+            {n:1818,w:"logic",m:"論理(学)、道理",e:"You can use the same logic as the above to solve this problem.",j:"この問題を解くには上と同じ論理を使えばよい"},
+            {n:1819,w:"algorithm",m:"アルゴリズム",e:"Logical thinking is necessary for understanding algorithms.",j:"アルゴリズムを理解するには論理的思考が必要だ"},
+            {n:1820,w:"altitude",m:"高度、深度",e:"Air pressure decreases as altitude increases.",j:"高度が上がるにつれて気圧は下がる"},
+            {n:1821,w:"journey",m:"旅行",e:"Japan's asteroid probe Hayabusa returned to Earth after its seven-year journey.",j:"日本の小惑星探査機「はやぶさ」が7年間の旅を終えて地球に帰還した"},
+            {n:1822,w:"collaboration",m:"協力、共同",e:"Our team developed a new solar energy system in collaboration with the company.",j:"私たちのチームはその会社と協同で新しい太陽エネルギーシステムを開発した"},
+            {n:1823,w:"permit",m:"許可する",e:"Only staff members are permitted to enter this room.",j:"職員のみがこの部屋に入ることを許されています"},
+            {n:1824,w:"dominate",m:"支配する、優位に立つ",e:"We no longer know which country dominates the world economy today.",j:"どの国が今の世界経済を支配しているのか、もはやわからなくなっている"},
+            {n:1825,w:"eliminate",m:"取り除く、廃止する",e:"You need to revise the algorithm to eliminate the bugs from this program.",j:"このプログラムからバグを取り除くためにはアルゴリズムを見直す必要がある"},
+            {n:1826,w:"enhance",m:"向上させる、高める",e:"The purpose of this study is to enhance the energy efficiency of the equipment.",j:"本研究の目的はその装置のエネルギー効率を向上させることである"},
+            {n:1827,w:"spill",m:"こぼす",e:"Be careful not to spill your coffee on the keyboard.",j:"キーボードの上にコーヒーをこぼさないように気をつけなさい"},
+            {n:1828,w:"highlight",m:"目立たせる",e:"What is the best color to highlight these lines?",j:"これらの線を目立たせるのに最適な色は何ですか"},
+            {n:1829,w:"earn",m:"得る、稼ぐ",e:"You can earn income on the Internet these days.",j:"最近はインターネット上で収入を得ることができます"},
+            {n:1830,w:"correspond",m:"相当する、通信する",e:"The temperature of 100 degrees Celsius corresponds to 212 degrees Fahrenheit.",j:"摂氏100度は華氏212度に相当します"},
+            {n:1831,w:"dissolve",m:"溶ける、溶かす",e:"Sugar dissolves well in hot water.",j:"砂糖は熱いお湯によく溶ける"},
+            {n:1832,w:"reproduce",m:"複製する、再生する、繁殖する",e:"No part of this book may be reproduced without permission.",j:"本書のいかなる部分も許可なくして複製することを禁ずる"},
+            {n:1833,w:"dispute",m:"議論する",e:"The team members disputed which engine was better for the new car.",j:"チームのメンバーたちは、どちらのエンジンが新しい車にふさわしいかを議論した"},
+            {n:1834,w:"compose",m:"構成する、組み立てる",e:"A hydrogen atom is composed of one proton and one electron.",j:"水素原子は1個の陽子と1個の電子から構成される"},
+            {n:1835,w:"induce",m:"誘導する、引き起こす",e:"This medicine has the effect of inducing the patient to sleep deeply.",j:"この薬はその患者を深い眠りに誘導する効果がある"},
+            {n:1836,w:"deduce",m:"推測する、演繹する",e:"We can deduce the composition of planets by examining the light from them.",j:"惑星からの光を調べることで、その惑星の組成を推測することができる"},
+            {n:1837,w:"implant",m:"移植する、植え付ける",e:"The patient had an artificial heart implanted.",j:"その患者は人工心臓を移植された"},
+            {n:1838,w:"sustain",m:"維持する、支える",e:"The engineers are trying hard to sustain their skills in advanced technologies.",j:"技術者たちは懸命に先端分野での技術力を維持しようとしている"},
+            {n:1839,w:"locate",m:"位置させる",e:"The shop is located in the center of the town.",j:"その店は町の中心に位置している"},
+            {n:1840,w:"plot",m:"(グラフなどを)描く",e:"Do you know how to plot a graph of the sine function?",j:"サイン関数のグラフの描き方を知っていますか"},
+            {n:1841,w:"beat",m:"打つ、打ち負かす",e:"A smaller animal's heart beats faster than that of a larger animal.",j:"小さな動物の心臓は、大きな動物の心臓よりも速く脈打つ"},
+            {n:1842,w:"dig",m:"掘る、掘り起こす",e:"They dug the ground before they planted the flowers.",j:"かれらは花を植える前に地面を掘った"},
+            {n:1843,w:"rude",m:"失礼な",e:"It's rude of you to smoke without permission.",j:"断りなしにタバコを吸うなんて、あなたは失礼ですね"},
+            {n:1844,w:"vulnerable",m:"脆弱な、傷つきやすい",e:"The website's security was so vulnerable that the users' passwords leaked.",j:"そのウェブサイトのセキュリティが脆弱だったのでユーザーのパスワードが漏れてしまった"},
+            {n:1845,w:"suitable",m:"適した、ふさわしい",e:"This textbook is the most suitable for learning international affairs.",j:"この教科書は国際情勢を学ぶのに最も適している"},
+            {n:1846,w:"faint",m:"かすかな、気を失う",e:"The dog seemed dead, but it still had a faint pulse.",j:"その犬は死んでいるように見えたが、まだかすかな脈があった"},
+            {n:1847,w:"permanent",m:"永久的な",e:"Lack of oxygen leads to permanent brain damage.",j:"酸素不足は永久的な脳障害につながる"},
+            {n:1848,w:"daily",m:"毎日の",e:"Daily exercise will make you healthy.",j:"毎日運動すると健康になりますよ"},
+            {n:1849,w:"weekly",m:"毎週の",e:"This report is based on his weekly observation notes.",j:"この報告は彼が毎週観察した記録に基づいている"},
+            {n:1850,w:"prompt",m:"迅速な、機敏な、促す",e:"We need to make a prompt decision where to locate our new factory.",j:"新しい工場をどこにするか、迅速な決定が必要だ"},
+            {n:1851,w:"radical",m:"根本的な、過激な",e:"The administration made a radical revision of the network system.",j:"管理部門がネットワークシステムの根本的な変更を行った"},
+            {n:1852,w:"proper",m:"適切な、固有の",e:"This substance must be kept at the proper temperature.",j:"この物質は適切な温度で保管しなければならない"},
+            {n:1853,w:"analog",m:"アナログ式の",e:"Analog TV broadcasting in Japan ended in 2011.",j:"日本でのアナログテレビ放送は2011年に終了した"},
+            {n:1854,w:"outfit",m:"服装、用具(一式)",e:"The students know what the proper laboratory outfit is.",j:"学生たちは実験室にふさわしい服装が何か知っている"},
+            {n:1855,w:"stuff",m:"もの、事、詰め込む",e:"Some people believe in ghosts and stuff like that.",j:"幽霊やその類のものを信じる人もいる"},
+            {n:1856,w:"fee",m:"料金、謝礼",e:"You have to pay a monthly fee to access this website.",j:"このウェブサイトにアクセスするには月額料金を払う必要があります"},
+            {n:1857,w:"weekday",m:"週日(平日)",e:"The store opens on weekdays.",j:"その店は週日営業です"},
+            {n:1858,w:"desire",m:"望み、強く望む",e:"The king's desire was to control the whole world.",j:"その王の望みは全世界を支配することだった"},
+            {n:1859,w:"outcome",m:"成果、結論",e:"The project produced an ideal outcome.",j:"そのプロジェクトは理想的な成果を出した"},
+            {n:1860,w:"plenty",m:"たくさん(のもの)",e:"There are plenty of books on the shelf.",j:"棚にたくさんの本がある"},
+            {n:1861,w:"mosquito",m:"蚊",e:"A mosquito bites animals to take in blood.",j:"蚊は血を吸うために動物を刺す"},
+            {n:1862,w:"moth",m:"蛾",e:"Can you tell a moth from a butterfly?",j:"蛾と蝶を見分けられますか"},
+            {n:1863,w:"worm",m:"ミミズ(のような虫)",e:"Underground worms fertilize the soil.",j:"地中のミミズは土を肥沃にしてくれる"},
+            {n:1864,w:"parasite",m:"寄生虫(動植物)",e:"Mosquitoes carry various kinds of parasites.",j:"蚊はさまざまな種類の寄生虫を運ぶ"},
+            {n:1865,w:"pest",m:"害虫、有害小動物",e:"A new pest is making trouble in Japan's rice fields.",j:"新種の害虫が日本の稲作地で問題になっている"},
+            {n:1866,w:"hazard",m:"危険",e:"This symbol tells us there is a kind of hazard here.",j:"このマークはここに何らかの危険があることを示している"},
+            {n:1867,w:"shelter",m:"避難所、保護",e:"A tornado shelter is located in the basement of this building.",j:"竜巻用の避難所がこのビルの地下にある"},
+            {n:1868,w:"volcano",m:"火山",e:"One tenth of the world's volcanoes are in and around Japan.",j:"世界の火山の10分の1が日本国内およびその周辺にあります"},
+            {n:1869,w:"lava",m:"溶岩",e:"The temperature of the lava flowing out of that volcano's crater is about 1000 degrees Celsius.",j:"あの火山から流れ出ている溶岩の温度は約1000℃です"},
+            {n:1870,w:"eruption",m:"噴火",e:"After the eruption of the volcano, a lava dome formed on its mountainside.",j:"その火山の噴火の後、山の中腹に溶岩ドームができた"},
+            {n:1871,w:"cave",m:"洞窟、洞穴",e:"Tens of thousands of bats live in the cave.",j:"その洞窟には何万匹ものコウモリが住んでいる"},
+            {n:1872,w:"cavity",m:"虫歯、空洞",e:"If you don't keep your mouth clean, you'll get cavities.",j:"口の中をきれいにしておかないと虫歯になりますよ"},
+            {n:1873,w:"Arctic",m:"北極(の)",e:"The North Pole is not on land but in the Arctic Ocean.",j:"北極点は陸の上ではなく北極海の中にある"},
+            {n:1874,w:"Antarctic",m:"南極(の)",e:"The Antarctic continent is located in the southernmost part of the world.",j:"南極大陸は世界の最も南に位置する"},
+            {n:1875,w:"expedition",m:"探検(隊)、遠征",e:"The first successful Antarctic expedition by Japanese was made in 1912.",j:"日本人が最初に南極探検に成功したのは1912年である"},
+            {n:1876,w:"primate",m:"霊長類",e:"Human beings and monkeys are both primates.",j:"ヒトと猿はどちらも霊長類だ"},
+            {n:1877,w:"ape",m:"類人猿",e:"Apes are different from monkeys.",j:"類人猿は猿とは異なる"},
+            {n:1878,w:"ancestor",m:"祖先、前身",e:"The DNA test revealed that those two species had the same ancestor.",j:"DNA検査によってその2つの種は同じ祖先を持つことがわかった"},
+            {n:1879,w:"offspring",m:"子孫、成果",e:"Animals produce and raise offspring for the next generation.",j:"動物は次世代のために子孫を生み、育てる"},
+            {n:1880,w:"destiny",m:"運命、宿命",e:"I think it was his destiny to become a scientist.",j:"彼が科学者になったのは運命だったのだと思う"},
+            {n:1881,w:"mutation",m:"突然変異(体)、変質",e:"Quite a few mutations have been discovered so far.",j:"これまでにかなりの数の突然変異体が発見されている"},
+            {n:1882,w:"duty",m:"義務、職務",e:"It is the duty of parents to eliminate every possible hazard to their children.",j:"子供に起こりうるあらゆる危険を排除するのは親の義務だ"},
+            {n:1883,w:"solvent",m:"溶剤、溶媒",e:"Thinner is a typical solvent.",j:"シンナーは代表的な溶剤である"},
+            {n:1884,w:"catalyst",m:"触媒、きっかけ",e:"A catalyst is a substance which controls the rate of reaction.",j:"触媒とは反応の速さを操作するための物質である"},
+            {n:1885,w:"harm",m:"害する、傷つける",e:"Too much pesticide can harm the ecological system.",j:"殺虫剤の使いすぎは生態系を害する可能性がある"},
+            {n:1886,w:"inquire",m:"問い合わせる、尋ねる",e:"They inquired of the local office about the situation of the construction site.",j:"かれらは工事現場の状況について現地の事務所に問い合わせた"},
+            {n:1887,w:"acknowledge",m:"認める、感謝する",e:"He is acknowledged as one of the greatest scientists in the world.",j:"彼は世界で最も偉大な科学者の一人として認められている"},
+            {n:1888,w:"differ",m:"異なる",e:"The results of the two experiments differ from each other.",j:"2つの実験の結果はそれぞれ異なっている"},
+            {n:1889,w:"lag",m:"遅れる、遅れ",e:"The industries in that country still lag behind other developed countries.",j:"その国の産業はまだ他の先進国よりも遅れている"},
+            {n:1890,w:"tune",m:"調律する、合わせる",e:"Tune the receiver to the specified frequency.",j:"受信機を指定された周波数に合わせなさい"},
+            {n:1891,w:"arrange",m:"並べる、整える",e:"We arranged the desks in two rows.",j:"私たちは机を2列に並べた"},
+            {n:1892,w:"afford",m:"余裕がある",e:"I can't afford to buy a car.",j:"私には車を買う余裕がない"},
+            {n:1893,w:"mimic",m:"まねる、模倣する",e:"Monkeys often mimic human actions.",j:"サルはしばしば人間の行動をまねる"},
+            {n:1894,w:"vote",m:"投票する",e:"People aged 20 or above have the right to vote in Japan.",j:"日本では20歳以上の人が投票権を持つ"},
+            {n:1895,w:"elect",m:"選ぶ",e:"The people elected him the next president.",j:"国民は次期大統領に彼を選んだ"},
+            {n:1896,w:"bend",m:"曲げる、曲がる",e:"This metal becomes easy to bend when it's heated.",j:"この金属は熱すると曲げやすくなる"},
+            {n:1897,w:"settle",m:"解決する、落ち着く",e:"The person who could settle this dispute must be elected as the leader.",j:"この紛争を解決できる人物が指導者として選ばれなければならない"},
+            {n:1898,w:"neglect",m:"無視する、怠る",e:"You can neglect air resistance in the calculation of gravitational acceleration.",j:"重力加速度の計算では空気抵抗は無視してよい"},
+            {n:1899,w:"dismiss",m:"解雇する、解散させる",e:"He was dismissed for neglect of duty.",j:"彼は職務怠慢で解雇された"},
+            {n:1900,w:"cast",m:"投げる、鋳型",e:"A fisherman cast a net into the water from the boat.",j:"漁師が船の上から水中に網を投げた"}
+        ];
+
+        // --- EXERCISE & REVIEW DATA (Splitted) ---
+        const exReviewData = [
+            // Exercise (13) Word Focus (Lesson 7)
+            { type: 'text', q: "これくらいの時間は接続速度がとても遅いです。<br>( ) ( ) is very slow.", a: ["connection speed"], tips: "connection speed (接続速度)" },
+            { type: 'text', q: "私のお気に入りのテレビ番組がインターネットでストリーミング配信されます。<br>My favorite TV show will be ( ) on the Internet.", a: ["streamed"], tips: "streamed (配信される)" },
+            { type: 'text', q: "昨夜テレビで映画の予告編を見ました。<br>I saw a ( ) for a movie on TV last night.", a: ["trailer"], tips: "trailer (予告編)" },
+            { type: 'text', q: "あなたはこの商品の広告をどこで見ましたか。<br>Where did you see ( ) of this product?", a: ["advertisements"], tips: "advertisements (広告)" },
+            { type: 'text', q: "彼は週末に見るために、3本のDVDを借りた。<br>He ( ) three DVDs to watch during the weekend.", a: ["rented"], tips: "rented (借りた)" },
+            { type: 'text', q: "今晩のテレビ番組を見逃さないようにね。<br>Don't ( ) ( ) ( ) tonight's TV program.", a: ["miss out on"], tips: "miss out on (～を見逃す)" },
+            { type: 'text', q: "ビデオを少し巻き戻してくれますか。<br>Could you just ( ) the video a little?", a: ["rewind"], tips: "rewind (巻き戻す)" },
+            { type: 'text', q: "彼は電話に出るためにDVDを一時停止しました。<br>He ( ) the DVD player to answer the phone.", a: ["paused"], tips: "paused (一時停止した)" },
+            { type: 'text', q: "悪天候で体育祭が台なしになりました。<br>Bad weather has ( ) our athletic meet.", a: ["ruined"], tips: "ruined (台なしにした)" },
+            { type: 'text', q: "彼は真夜中に軽食を食べました。<br>He ate some ( ) in the middle of the night.", a: ["snacks"], tips: "snacks (軽食)" },
+            { type: 'text', q: "犬がソファーの上で寝ています。<br>The dog is sleeping on the ( ).", a: ["couch"], tips: "couch (ソファー)" },
+            { type: 'text', q: "ニューヨークでの3年間は楽しかったです。<br>My three years in New York were ( ).", a: ["enjoyable"], tips: "enjoyable (楽しい)" },
+            { type: 'text', q: "タクシーで行くよりバスに乗ったほうが経済的です。<br>Taking a bus is more ( ) than taking a taxi.", a: ["economical"], tips: "economical (経済的な)" },
+            { type: 'text', q: "このホテルは空港へ行くのに便利です。<br>This hotel is ( ) for going to the airport.", a: ["convenient"], tips: "convenient (便利な)" },
+            { type: 'text', q: "その博物館は不便な場所にありました。<br>The museum was in an ( ) location.", a: ["inconvenient"], tips: "inconvenient (不便な)" },
+            { type: 'text', q: "居心地のよいレストランですばらしい夕食を楽しみました。<br>We enjoyed a wonderful dinner at a ( ) restaurant.", a: ["cozy"], tips: "cozy (居心地のよい)" },
+            { type: 'text', q: "近所の子供たちがとても騒がしいです。<br>Children in the neighborhood are so ( ).", a: ["noisy"], tips: "noisy (騒がしい)" },
+            { type: 'text', q: "バスが遅れるといらいらします。<br>It's really ( ) when the bus is late.", a: ["annoying"], tips: "annoying (いらいらさせる)" },
+
+            // Exercise (14) Review (Lesson 7)
+            { type: 'choice', q: "意味を選べ: 声", options: ["voice", "sound", "noise", "tone"], answer: 0, tips: "voice" },
+            { type: 'choice', q: "意味を選べ: 俳優", options: ["actor", "director", "producer", "writer"], answer: 0, tips: "actor" },
+            { type: 'choice', q: "意味を選べ: 演技", options: ["performance", "act", "play", "show"], answer: 0, tips: "performance" },
+            { type: 'choice', q: "意味を選べ: 才能", options: ["talent", "gift", "skill", "ability"], answer: 0, tips: "talent" },
+            { type: 'choice', q: "意味を選べ: 字幕", options: ["subtitle", "caption", "script", "text"], answer: 0, tips: "subtitle" },
+            { type: 'choice', q: "意味を選べ: 広告", options: ["advertisement", "commercial", "sign", "billboard"], answer: 0, tips: "advertisement" },
+            { type: 'choice', q: "意味を選べ: 巻き戻す", options: ["rewind", "fast-forward", "play", "stop"], answer: 0, tips: "rewind" },
+            { type: 'choice', q: "意味を選べ: ソファー", options: ["couch", "chair", "bench", "seat"], answer: 0, tips: "couch" },
+            { type: 'choice', q: "意味を選べ: 経済的な", options: ["economical", "economic", "economy", "cheap"], answer: 0, tips: "economical" },
+            { type: 'choice', q: "意味を選べ: 不便な", options: ["inconvenient", "convenient", "comfortable", "useful"], answer: 0, tips: "inconvenient" },
+
+            { type: 'sort', q: "外国の映画を見るとき、日本語に吹き替えられたものを見ることができます。", words: ["When", "watching", "a", "foreign", "movie,", "we", "can", "watch", "it", "dubbed", "into", "Japanese."], fullAnswer: "When watching a foreign movie, we can watch it dubbed into Japanese.", tips: "dubbed (吹き替えられた)" },
+            { type: 'sort', q: "その映画を見ていると突然いくつかの重要語が聞き取れるようになりました。", words: ["Suddenly", "some", "key", "words", "stood", "out", "when", "I", "was", "watching", "the", "movie."], fullAnswer: "Suddenly some key words stood out when I was watching the movie.", tips: "stand out (目立つ、聞き取れる)" },
+            { type: 'sort', q: "私は何度も何度もその映画を見ました。", words: ["I", "watched", "the", "movie", "again", "and", "again."], fullAnswer: "I watched the movie again and again.", tips: "again and again (何度も)" },
+            { type: 'sort', q: "音楽を買うのに2つの方法がある。インターネットからダウンロードするかCDとして注文することだ。", words: ["There", "are", "two", "ways", "to", "buy", "music:", "downloaded", "from", "the", "Internet,", "or", "ordered", "as", "a", "CD."], fullAnswer: "There are two ways to buy music: downloaded from the Internet, or ordered as a CD.", tips: "ways to buy (買う方法)" },
+            { type: 'sort', q: "運動のために速く走るのが好きな人もいれば、ゆっくり走るのが好きな人もいる。", words: ["Some", "people", "like", "to", "run", "for", "exercise,", "and", "some", "people", "like", "to", "jog."], fullAnswer: "Some people like to run for exercise, and some people like to jog.", tips: "Some ..., and some ... (～な人もいれば、～な人もいる)" },
+            { type: 'sort', q: "私はインターネットからダウンロードするほうがいいと思う。", words: ["I", "think", "downloading", "from", "the", "Internet", "is", "better."], fullAnswer: "I think downloading from the Internet is better.", tips: "downloading (動名詞)" },
+            { type: 'sort', q: "私は日本映画を見ることを選ぶべきだと思う。", words: ["I", "think", "that", "we", "should", "choose", "Japanese", "movies", "to", "watch."], fullAnswer: "I think that we should choose Japanese movies to watch.", tips: "should (すべき)" },
+            { type: 'sort', q: "走ることを選択するほうがいいのには2つ理由がある。", words: ["There", "are", "two", "reasons", "why", "running", "is", "the", "better", "choice."], fullAnswer: "There are two reasons why running is the better choice.", tips: "the better choice (より良い選択)" },
+
+            { type: 'sort', q: "映画を見る時、私たちはポップコーンを食べます。(不要語: the/then等)", words: ["When", "watching", "a", "movie,", "we", "eat", "popcorn."], fullAnswer: "When watching a movie, we eat popcorn.", tips: "When watching... (分詞構文)" },
+            { type: 'sort', q: "外国映画を見ることは英語を学ぶのに役立ちます。(不要語: we)", words: ["Watching", "foreign", "movies", "helps", "us", "to", "learn", "English."], fullAnswer: "Watching foreign movies helps us to learn English.", tips: "Watching (動名詞主語)" },
+            { type: 'sort', q: "もちろんあなたの計画は良いですが、危険も伴います。(不要語: and)", words: ["Of", "course", "your", "plan", "is", "good,", "but", "it's", "also", "risky."], fullAnswer: "Of course your plan is good, but it's also risky.", tips: "but (しかし)" },
+
+            // Exercise (15) Word Focus (Lesson 8)
+            { type: 'text', q: "彼は野球部のヘッドコーチになりました。<br>He became the head ( ) of the baseball team.", a: ["coach"], tips: "coach (コーチ)" },
+            { type: 'text', q: "彼はその高校の陸上部の顧問をしています。<br>He acts as an ( ) to the track and field team.", a: ["adviser"], tips: "adviser (顧問)" },
+            { type: 'text', q: "何か楽器をひけますか。<br>Can you play any ( ) ( )?", a: ["musical instruments"], tips: "musical instruments (楽器)" },
+            { type: 'text', q: "彼女は10月5日にバイオリンの演奏会を開く予定です。<br>She will give a violin ( ) on October 5.", a: ["recital"], tips: "recital (演奏会)" },
+            { type: 'text', q: "私は地域社会の活動に関わりたいです。<br>I'd like to get involved in ( ) activities.", a: ["community"], tips: "community (地域社会)" },
+            { type: 'text', q: "その組織は社会の利益のために活動しています。<br>The organization is working for the ( ) of society.", a: ["benefit"], tips: "benefit (利益)" },
+            { type: 'text', q: "あなたに私たちのバスケットボールチームに参加してほしいです。<br>I want you to ( ) our basketball team.", a: ["join"], tips: "join (参加する)" },
+            { type: 'text', q: "彼はマクベスの役を演じました。<br>He ( ) the role of Macbeth.", a: ["performed"], tips: "performed (演じた)" },
+            { type: 'text', q: "彼女は毎日2時間ピアノを練習します。<br>She ( ) the piano for two hours every day.", a: ["practices"], tips: "practices (練習する)" },
+            { type: 'text', q: "彼は陶芸の基礎的技術を身につけました。<br>He ( ) basic skills in pottery.", a: ["acquired"], tips: "acquired (身につけた)" },
+            { type: 'text', q: "その科学者はノーベル賞を取って世界的な名声を得ました。<br>The scientist ( ) international fame.", a: ["gained"], tips: "gained (得た)" },
+            { type: 'text', q: "彼は地元のバレーボールチームに所属しています。<br>He ( ) ( ) a local volleyball team.", a: ["belongs to"], tips: "belongs to (所属する)" },
+            { type: 'text', q: "私たちは被災地でボランティア活動をしました。<br>We ( ) ( ) ( ) in the disaster area.", a: ["did volunteer work"], tips: "did volunteer work (ボランティア活動をした)" },
+            { type: 'text', q: "世界中の200か国以上の国々がオリンピックに参加しました。<br>More than 200 countries all over the world ( ) ( ) ( ) the Olympic Games.", a: ["took part in"], tips: "took part in (参加した)" },
+            { type: 'text', q: "大学に入れば、新しい友達がたくさんできます。<br>You can ( ) ( ) ( ) if you get into college.", a: ["make new friends"], tips: "make new friends (新しい友達を作る)" },
+            { type: 'text', q: "適度な運動はストレスを和らげます。<br>Moderate exercise ( ) ( ).", a: ["relieves stress"], tips: "relieves stress (ストレスを和らげる)" },
+            { type: 'text', q: "仕事と家庭のバランスを保つことは大切です。<br>It's important to ( ) ( ) between work and family.", a: ["keep balance"], tips: "keep balance (バランスを保つ)" },
+            { type: 'text', q: "彼の努力でその商品の売り上げに大きな相違を生みました。<br>His efforts ( ) ( ) ( ) in sales of the product.", a: ["made a difference"], tips: "made a difference (違いを生んだ)" },
+            { type: 'text', q: "楽器をひいてみるというのはどうですか。<br>How about ( ) ( ) ( ) at playing some instruments?", a: ["trying your hand"], tips: "trying your hand (やってみる)" },
+            { type: 'text', q: "ちょっとしたひらめきが成功につながりました。<br>A flash of inspiration ( ) ( ) ( ).", a: ["led to success"], tips: "led to success (成功につながった)" },
+            { type: 'text', q: "さまざまな仕事を効率的にこなすためには優先順位をつけることが鍵となります。<br>( ) ( ) is the key to doing a great variety of tasks efficiently.", a: ["Priority setting"], tips: "Priority setting (優先順位設定)" },
+            { type: 'text', q: "彼が計画を台なしにしたので、私たちはゼロから始めなくてはなりませんでした。<br>He messed up our plan so we had to ( ) ( ) ( ).", a: ["start from scratch"], tips: "start from scratch (ゼロから始める)" },
+
+            // Exercise (16) Review (Lesson 8)
+            { type: 'choice', q: "意味を選べ: 演奏会", options: ["recital", "concert", "show", "gig"], answer: 0, tips: "recital" },
+            { type: 'choice', q: "意味を選べ: 旅行する", options: ["travel", "trip", "tour", "journey"], answer: 0, tips: "travel" },
+            { type: 'choice', q: "意味を選べ: 外国人", options: ["foreigner", "stranger", "alien", "tourist"], answer: 0, tips: "foreigner" },
+            { type: 'choice', q: "意味を選べ: 適応する", options: ["adapt", "adopt", "adjust", "fit"], answer: 0, tips: "adapt" },
+            { type: 'choice', q: "意味を選べ: 社会の", options: ["social", "society", "public", "community"], answer: 0, tips: "social" },
+            { type: 'choice', q: "意味を選べ: コーチ", options: ["coach", "teacher", "trainer", "mentor"], answer: 0, tips: "coach" },
+            { type: 'choice', q: "意味を選べ: 利点", options: ["benefit", "advantage", "profit", "merit"], answer: 0, tips: "benefit" },
+            { type: 'choice', q: "意味を選べ: 加入する", options: ["join", "enter", "participate", "attend"], answer: 0, tips: "join" },
+            { type: 'choice', q: "意味を選べ: 練習する", options: ["practice", "train", "exercise", "rehearse"], answer: 0, tips: "practice" },
+            { type: 'choice', q: "意味を選べ: 得る", options: ["gain", "get", "obtain", "acquire"], answer: 0, tips: "gain" },
+
+            { type: 'sort', q: "私たちは海外で、さまざまな状況で試される。", words: ["We", "are", "challenged", "with", "a", "variety", "of", "situations", "overseas."], fullAnswer: "We are challenged with a variety of situations overseas.", tips: "a variety of (さまざまな)" },
+            { type: 'sort', q: "これらの状況に直面することで、私たちは自分の本質を見つけることができる。", words: ["In", "facing", "these,", "we", "can", "find", "our", "true", "nature."], fullAnswer: "In facing these, we can find our true nature.", tips: "In facing (直面することで)" },
+            { type: 'sort', q: "スティーブ・ジョブズは言った。「ハングリーであれ。愚か者であれ。」", words: ["Steve", "Jobs", "said,", "\"Stay", "hungry,", "stay", "foolish.\""], fullAnswer: "Steve Jobs said, \"Stay hungry, stay foolish.\"", tips: "said (言った)" },
+            { type: 'sort', q: "「何事も成功するまでは不可能に思えるものである。」とネルソン・マンデラは言った。", words: ["\"It", "always", "seems", "impossible", "until", "it's", "done\",", "said", "Nelson", "Mandela."], fullAnswer: "\"It always seems impossible until it's done\", said Nelson Mandela.", tips: "said (倒置)" },
+            { type: 'sort', q: "チャンスがあれば、試しにやってみよう。(そうすれば) 後悔しないでしょう。", words: ["If", "you", "have", "a", "chance,", "give", "it", "a", "try.", "You", "won't", "regret", "it."], fullAnswer: "If you have a chance, give it a try. You won't regret it.", tips: "give it a try (やってみる)" },
+            { type: 'sort', q: "楽器を習い始めませんか。", words: ["Why", "not", "start", "learning", "a", "musical", "instrument?"], fullAnswer: "Why not start learning a musical instrument?", tips: "Why not...? (～しませんか)" },
+            { type: 'sort', q: "それをやってみたいと思うなら、知らせてください。", words: ["If", "you", "think", "you", "might", "like", "to", "try", "it,", "let", "me", "know."], fullAnswer: "If you think you might like to try it, let me know.", tips: "let me know (知らせて)" },
+
+            { type: 'sort', q: "外国へ行くことは英語を学ぶのに役立つ。(不要語: we)", words: ["Going", "abroad", "can", "help", "us", "learn", "English."], fullAnswer: "Going abroad can help us learn English.", tips: "Going abroad (動名詞主語)" },
+            { type: 'sort', q: "外国人になることは、私に思いやりを持つことを教えてくれた。(不要語: become)", words: ["Becoming", "a", "foreigner", "has", "taught", "me", "to", "be", "considerate."], fullAnswer: "Becoming a foreigner has taught me to be considerate.", tips: "Becoming (動名詞主語)" }
+        ];
+
+        // --- GLOBAL STATE ---
+        let currentMode = 2; 
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let currentQuestions = [];
+        let incorrectQuestions = []; 
+        let usedIndices = new Set(); 
+
+        let sentenceSortable = null;
+        let bankSortable = null;
+
+        const questionTextEl = document.getElementById('question-text');
+        const sentenceAreaEl = document.getElementById('sentence-area');
+        const wordBankEl = document.getElementById('word-bank');
+        const checkBtn = document.getElementById('check-btn');
+        const bottomBar = document.getElementById('bottom-bar');
+        const feedbackCorrect = document.getElementById('feedback-correct');
+        const feedbackWrong = document.getElementById('feedback-wrong');
+        const progressBar = document.getElementById('progress-bar');
+        const scoreDisplay = document.getElementById('score-display');
+        const choiceUiContainer = document.getElementById('choice-ui-container');
+        const sortingUiContainer = document.getElementById('sorting-ui-container');
+        const correctTipsContainer = document.getElementById('correct-tips-container');
+        const wrongTipsContainer = document.getElementById('wrong-tips-container');
+        const endScreen = document.getElementById('end-screen');
+        const reviewList = document.getElementById('review-list');
+        const reviewItemsContainer = document.getElementById('review-items-container');
+        const retryMistakesBtn = document.getElementById('retry-mistakes-btn');
+        const resultScoreText = document.getElementById('result-score-text');
+
+        window.onload = () => { setMode(2, true); };
+        function toggleMode() { document.getElementById('mode-modal').classList.remove('hidden'); }
+
+        // --- QUIZ GENERATION ---
+        function generateQuizData(mode) {
+            let pool = [];
+            
+            if (mode === 4) { // EXERCISE: Text/Choice
+                pool = exReviewData.filter(d => d.type === 'text' || d.type === 'choice');
+            } else if (mode === 5) { // EXERCISE: Sort
+                pool = exReviewData.filter(d => d.type === 'sort');
+            } else if (mode === 2 || mode === 3) { // COCET
+                pool = [...cocetData];
+            }
+
+            // Shuffle pool
+            let shuffledPool = [...pool];
+            for (let i = shuffledPool.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [shuffledPool[i], shuffledPool[j]] = [shuffledPool[j], shuffledPool[i]];
+            }
+            const selected = shuffledPool.slice(0, 10);
+
+            return selected.map(item => {
+                // Determine format based on mode
+                if (mode === 3) {
+                    // COCET Vocab
+                    const others = cocetData.filter(d => d.n !== item.n);
+                    const distractors = others.sort(() => 0.5 - Math.random()).slice(0, 3).map(d => d.m);
+                    const options = [item.m, ...distractors];
+                    return {
+                        type: 'choice',
+                        question: `単語の意味は？<br><span class="text-3xl font-black text-gray-800 my-4 block">${item.w}</span>`,
+                        options: options,
+                        correctText: item.m,
+                        tips: `<div class="mt-2 text-gray-700"><b>単語:</b> ${item.w} (${item.m})<br><b>例文:</b> ${item.e}<br><b>訳:</b> ${item.j}</div>`,
+                        reviewTitle: item.w,
+                        reviewAnswer: item.m
+                    };
+                } else if (mode === 2) {
+                    // COCET Sort
+                    const words = item.e.split(' ');
+                    return {
+                        type: 'sort',
+                        question: `並べ替えて日本語の意味に合う英文を作りなさい。<br><span class="text-lg font-bold text-gray-600 my-2 block">${item.j}</span>`,
+                        words: words,
+                        fullAnswer: item.e,
+                        tips: `<div class="mt-2 text-gray-700"><b>正解:</b> ${item.e}<br><b>単語:</b> ${item.w} (${item.m})</div>`,
+                        reviewTitle: "並べ替え: " + item.w,
+                        reviewAnswer: item.e
+                    };
+                } else if (mode === 4 || mode === 5) {
+                    // Exercise Modes
+                    if (item.type === 'sort') {
+                        return {
+                            type: 'sort',
+                            question: `並べ替えなさい。<br><span class="text-md font-bold text-gray-600 my-2 block">${item.q}</span>`,
+                            words: [...item.words],
+                            fullAnswer: item.fullAnswer,
+                            tips: `<div class="mt-2 text-gray-700"><b>正解:</b> ${item.fullAnswer}<br><b>ポイント:</b> ${item.tips}</div>`,
+                            reviewTitle: "並べ替え: " + item.q.substring(0, 15) + "...",
+                            reviewAnswer: item.fullAnswer
+                        };
+                    } else if (item.type === 'choice') {
+                        return {
+                            type: 'choice',
+                            question: item.q,
+                            options: item.options,
+                            correctText: item.options[item.answer],
+                            tips: `<div class="mt-2 text-gray-700"><b>正解:</b> ${item.options[item.answer]}<br><b>意味:</b> ${item.tips}</div>`,
+                            reviewTitle: item.q,
+                            reviewAnswer: item.options[item.answer]
+                        };
+                    } else if (item.type === 'text') {
+                        // Convert text to pseudo-choice for uniformity
+                        const otherAnswers = exReviewData.filter(d => d.type === 'text' && d.a[0] !== item.a[0]).map(d => d.a[0]);
+                        const distractors = otherAnswers.sort(() => 0.5 - Math.random()).slice(0, 3);
+                        const options = [item.a[0], ...distractors];
+                        return {
+                            type: 'choice',
+                            question: item.q,
+                            options: options,
+                            correctText: item.a[0],
+                            tips: `<div class="mt-2 text-gray-700"><b>正解:</b> ${item.a[0]}<br><b>解説:</b> ${item.tips}</div>`,
+                            reviewTitle: "穴埋め: " + item.q.replace(/<br>/g, " ").substring(0, 15) + "...",
+                            reviewAnswer: item.a[0]
+                        };
+                    }
+                }
+            });
+        }
+
+        function setMode(mode, skipModal = false) {
+            currentMode = mode;
+            currentQuestionIndex = 0;
+            score = 0;
+            scoreDisplay.innerText = 0;
+            incorrectQuestions = []; 
+            if (!skipModal) document.getElementById('mode-modal').classList.add('hidden');
+            
+            let title = "";
+            if (mode === 2) title = "COCET 例文並べ替え";
+            else if (mode === 3) title = "COCET 英単語マスター";
+            else if (mode === 4) title = "Exercises (語彙・穴埋め)";
+            else if (mode === 5) title = "Exercises (並べ替え)";
+            
+            document.getElementById('mode-title').innerText = title;
+            currentQuestions = generateQuizData(mode);
+
+            endScreen.classList.add('hidden');
+            questionTextEl.classList.remove('hidden');
+            resetFeedbacks();
+            loadQuestion();
+        }
+
+        function retryMistakes() {
+            if (incorrectQuestions.length === 0) return;
+            currentQuestions = [...incorrectQuestions];
+            incorrectQuestions = [];
+            currentQuestionIndex = 0;
+            score = 0;
+            scoreDisplay.innerText = 0;
+            document.getElementById('mode-title').innerText = "復習モード";
+            endScreen.classList.add('hidden');
+            questionTextEl.classList.remove('hidden');
+            resetFeedbacks();
+            loadQuestion();
+        }
+
+        function resetFeedbacks() {
+            feedbackCorrect.classList.remove('translate-y-0');
+            feedbackCorrect.classList.add('translate-y-full');
+            feedbackWrong.classList.remove('translate-y-0');
+            feedbackWrong.classList.add('translate-y-full');
+            bottomBar.classList.remove('hidden');
+        }
+
+        function loadQuestion() {
+            resetFeedbacks();
+            checkBtn.classList.remove('hidden');
+            checkBtn.classList.remove('bg-gray-200', 'text-gray-400', 'border-gray-200');
+            checkBtn.classList.add('bg-green-500', 'text-white', 'btn-3d');
+            checkBtn.disabled = false;
+
+            const total = currentQuestions.length;
+            const progress = (currentQuestionIndex / total) * 100;
+            progressBar.style.width = `${progress}%`;
+
+            if (currentQuestionIndex >= total) {
+                renderEndScreen();
+                return;
+            }
+
+            const q = currentQuestions[currentQuestionIndex];
+            
+            if (q.type === 'sort') {
+                choiceUiContainer.classList.add('hidden');
+                sortingUiContainer.classList.remove('hidden');
+                renderSortingUI(q);
+            } else {
+                sortingUiContainer.classList.add('hidden');
+                choiceUiContainer.classList.remove('hidden');
+                renderChoiceUI(q);
+            }
+        }
+
+        function renderEndScreen() {
+            playCompleteSound();
+            questionTextEl.classList.add('hidden');
+            sortingUiContainer.classList.add('hidden');
+            choiceUiContainer.classList.add('hidden');
+            bottomBar.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+            resultScoreText.innerText = `${score} / ${currentQuestions.length} 正解`;
+
+            reviewItemsContainer.innerHTML = "";
+            if (incorrectQuestions.length > 0) {
+                retryMistakesBtn.classList.remove('hidden');
+                reviewList.classList.remove('hidden');
+                incorrectQuestions.forEach(q => {
+                    const div = document.createElement('div');
+                    div.className = "review-item";
+                    div.innerHTML = `<div class="font-bold text-gray-800 text-sm mb-1">${q.reviewTitle}</div><div class="text-green-600 font-bold text-sm mb-1">正解: ${q.reviewAnswer}</div>`;
+                    reviewItemsContainer.appendChild(div);
+                });
+            } else {
+                retryMistakesBtn.classList.add('hidden');
+                reviewList.classList.add('hidden');
+                resultScoreText.innerHTML += " <br><span class='text-green-500 font-bold'>全問正解！素晴らしい！</span>";
+            }
+        }
+
+        function renderSortingUI(q) {
+            questionTextEl.innerHTML = q.question;
+            if (sentenceSortable) sentenceSortable.destroy();
+            if (bankSortable) bankSortable.destroy();
+
+            sentenceAreaEl.innerHTML = "";
+            
+            const words = [...q.words];
+            for (let i = words.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [words[i], words[j]] = [words[j], words[i]];
+            }
+
+            let bankHTML = '';
+            words.forEach(word => {
+                bankHTML += `<div class="word-tile" data-word="${word}">${word}</div>`;
+            });
+            wordBankEl.innerHTML = bankHTML;
+
+            initSortables();
+            updateCheckButtonState();
+        }
+
+        function initSortables() {
+            sentenceSortable = new Sortable(sentenceAreaEl, { group: 'shared', animation: 150, ghostClass: 'sortable-ghost', onEnd: () => { playPopSound(); updateCheckButtonState(); } });
+            bankSortable = new Sortable(wordBankEl, { group: 'shared', animation: 150, ghostClass: 'sortable-ghost', onEnd: () => { playPopSound(); updateCheckButtonState(); } });
+            document.querySelectorAll('.word-tile').forEach(tile => {
+                tile.addEventListener('click', function() {
+                    playPopSound();
+                    const parent = this.parentElement;
+                    (parent === wordBankEl ? sentenceAreaEl : wordBankEl).appendChild(this);
+                    updateCheckButtonState();
+                });
+            });
+        }
+
+        function renderChoiceUI(q) {
+            questionTextEl.innerHTML = q.question;
+            const options = q.options.map((opt, i) => ({ text: opt, originalIndex: i }));
+            for (let i = options.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [options[i], options[j]] = [options[j], options[i]];
+            }
+
+            let html = `<div class="grid grid-cols-1 gap-3">`;
+            options.forEach((optObj) => {
+                html += `<label class="btn-3d bg-white border-2 border-gray-200 rounded-xl p-4 flex items-center cursor-pointer hover:bg-gray-50 transition" onclick="playPopSound()"><input type="radio" name="p1-choice" value="${optObj.text}" class="w-6 h-6 text-green-500 focus:ring-green-500 border-gray-300" onchange="updateCheckButtonState()"><span class="ml-4 font-bold text-gray-700 text-lg">${optObj.text}</span></label>`;
+            });
+            html += `</div>`;
+            choiceUiContainer.innerHTML = html;
+            updateCheckButtonState();
+        }
+
+        function updateCheckButtonState() {
+            let isActive = false;
+            const q = currentQuestions[currentQuestionIndex];
+            if (q.type === 'sort') {
+                const tiles = sentenceAreaEl.querySelectorAll('.word-tile');
+                isActive = tiles.length > 0;
+            } else {
+                const checked = document.querySelector('input[name="p1-choice"]:checked');
+                isActive = !!checked;
+            }
+            
+            if (isActive) {
+                checkBtn.classList.remove('bg-gray-200', 'text-gray-400', 'border-gray-200', 'cursor-not-allowed');
+                checkBtn.classList.add('bg-green-500', 'text-white', 'btn-3d');
+                checkBtn.style.pointerEvents = 'auto';
+            } else {
+                checkBtn.classList.remove('bg-green-500', 'text-white', 'btn-3d');
+                checkBtn.classList.add('bg-gray-200', 'text-gray-400', 'border-gray-200', 'cursor-not-allowed');
+                checkBtn.style.pointerEvents = 'none';
+            }
+        }
+
+        function checkAnswer() {
+            const q = currentQuestions[currentQuestionIndex];
+            let isCorrect = false;
+            let userAns = "";
+
+            if (q.type === 'sort') {
+                const tiles = Array.from(sentenceAreaEl.querySelectorAll('.word-tile'));
+                const userSentence = tiles.map(t => t.innerText).join(' ');
+                const cleanUser = userSentence.replace(/\s+/g, ' ').trim();
+                const cleanAnswer = q.fullAnswer.replace(/\s+/g, ' ').trim();
+                isCorrect = (cleanUser === cleanAnswer);
+                userAns = cleanUser;
+            } else {
+                const checked = document.querySelector('input[name="p1-choice"]:checked');
+                const userVal = checked.value;
+                isCorrect = (userVal === q.correctText);
+                userAns = userVal;
+            }
+
+            if (!isCorrect) {
+                if (!incorrectQuestions.includes(q)) incorrectQuestions.push(q);
+            }
+
+            showFeedback(isCorrect, q.tips);
+        }
+
+        function showFeedback(isCorrect, tips) {
+            if (sentenceSortable) { sentenceSortable.option("disabled", true); bankSortable.option("disabled", true); }
+            document.querySelectorAll('input, .word-tile').forEach(el => el.disabled = true);
+
+            const correctMsgEl = document.getElementById('correct-msg');
+            const wrongMsgEl = document.getElementById('wrong-msg');
+            
+            const q = currentQuestions[currentQuestionIndex];
+            let answerDisplay = q.type === 'sort' ? q.fullAnswer : q.correctText;
+
+            if (isCorrect) {
+                playCorrectSound();
+                score++;
+                scoreDisplay.innerText = score;
+                correctMsgEl.innerHTML = answerDisplay;
+                document.getElementById('correct-tips-container').innerHTML = tips;
+                feedbackCorrect.classList.remove('translate-y-full');
+                feedbackCorrect.classList.add('translate-y-0');
+            } else {
+                playWrongSound();
+                wrongMsgEl.innerHTML = answerDisplay;
+                document.getElementById('wrong-tips-container').innerHTML = tips;
+                feedbackWrong.classList.remove('translate-y-full');
+                feedbackWrong.classList.add('translate-y-0');
+            }
+        }
+
+        function nextQuestion() {
+            currentQuestionIndex++;
+            loadQuestion();
+        }
+    </script>
+</body>
+</html>
